@@ -71,3 +71,126 @@ codexx() {
 		-c model_providers.cliproxy.wire_api=responses \
 		"$@"
 }
+
+# Runs Claude Code through the local Docker cli-api-proxy using native Claude
+# models. Resolves the bind address, port, and client API key from the proxy's
+# XDG .env and config.yaml files so no secrets or host IPs live in dotfiles.
+claude-proxy() {
+	if ! command -v claude >/dev/null 2>&1; then
+		echo "claude-proxy: Claude Code is not installed or is not in PATH" >&2
+		return 127
+	fi
+
+	local data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/cli-api-proxy"
+	local env_file="${data_dir}/.env"
+	local bind_addr="" port="" config_dir=""
+	local key value
+
+	if [[ -r $env_file ]]; then
+		while IFS='=' read -r key value || [[ -n $key ]]; do
+			key="${key%%[[:space:]]*}"
+			[[ -z $key || $key == \#* ]] && continue
+			value="${value%$'\r'}"
+			if [[ $value == \"*\" ]]; then
+				value="${value#\"}"
+				value="${value%\"}"
+			elif [[ $value == \'*\' ]]; then
+				value="${value#\'}"
+				value="${value%\'}"
+			fi
+			case "$key" in
+			BIND_ADDRESS) bind_addr="$value" ;;
+			CLI_PROXY_PORT) port="$value" ;;
+			CLI_PROXY_CONFIG_DIR) config_dir="$value" ;;
+			esac
+		done <"$env_file"
+	fi
+
+	: "${config_dir:=${XDG_CONFIG_HOME:-$HOME/.config}/cli-api-proxy}"
+	local config_file="${config_dir}/config.yaml"
+
+	if [[ ! -r $config_file ]]; then
+		echo "claude-proxy: cli-api-proxy config not found (${config_file})" >&2
+		return 1
+	fi
+
+	if [[ -z $bind_addr || $bind_addr == "0.0.0.0" ]]; then
+		bind_addr="127.0.0.1"
+	fi
+	: "${port:=8317}"
+
+	local api_key="" line trimmed indent section="" in_keys=0 keys_indent=0 rest candidate
+	while IFS= read -r line || [[ -n $line ]]; do
+		line="${line%$'\r'}"
+		trimmed="${line#"${line%%[![:space:]]*}"}"
+		[[ -z $trimmed || $trimmed == \#* ]] && continue
+		indent=$((${#line} - ${#trimmed}))
+
+		if ((indent == 0)); then
+			in_keys=0
+			case "$trimmed" in
+			access:*)
+				section="access"
+				continue
+				;;
+			api-keys:*)
+				section="root-api-keys"
+				;;
+			*)
+				section=""
+				continue
+				;;
+			esac
+		fi
+
+		if [[ ($section == "root-api-keys" && $indent -eq 0) || ($section == "access" && $in_keys -eq 0 && $trimmed == api-keys:*) ]]; then
+			rest="${trimmed#api-keys:}"
+			rest="${rest#"${rest%%[![:space:]]*}"}"
+			if [[ $rest == \[*\]* ]]; then
+				candidate="${rest#\[}"
+				candidate="${candidate%%[\],]*}"
+				candidate="${candidate#"${candidate%%[![:space:]]*}"}"
+				candidate="${candidate%"${candidate##*[![:space:]]}"}"
+				candidate="${candidate#\"}"
+				candidate="${candidate%\"}"
+				candidate="${candidate#\'}"
+				candidate="${candidate%\'}"
+				if [[ -n $candidate ]]; then
+					api_key="$candidate"
+					break
+				fi
+			else
+				in_keys=1
+				keys_indent=$indent
+			fi
+			continue
+		fi
+
+		if ((in_keys == 1)); then
+			if [[ $trimmed == "- "* ]]; then
+				candidate="${trimmed#- }"
+				candidate="${candidate#"${candidate%%[![:space:]]*}"}"
+				if [[ $candidate == \"* ]]; then
+					candidate="${candidate#\"}"
+					candidate="${candidate%%\"*}"
+				elif [[ $candidate == \'* ]]; then
+					candidate="${candidate#\'}"
+					candidate="${candidate%%\'*}"
+				else
+					candidate="${candidate%%#*}"
+					candidate="${candidate%"${candidate##*[![:space:]]}"}"
+				fi
+				if [[ -n $candidate ]]; then
+					api_key="$candidate"
+					break
+				fi
+			elif [[ $section == "root-api-keys" ]] || ((indent <= keys_indent)); then
+				in_keys=0
+			fi
+		fi
+	done <"$config_file"
+
+	ANTHROPIC_BASE_URL="http://${bind_addr}:${port}" \
+		ANTHROPIC_AUTH_TOKEN="${api_key:-cli-api-proxy}" \
+		command claude --dangerously-skip-permissions "$@"
+}
