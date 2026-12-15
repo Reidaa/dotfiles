@@ -8,7 +8,7 @@
   3. Say who does what
   4. Give each thing one name and stick to it
 
-- If available, do not hesitate to split tasks between subagents for parallel processing.
+- This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it.
 
 ## Questions are read-only
 
