@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates the claudex config from the example. zsh/rc.zsh sources activate.zsh.
+# Creates the claudex config from the example. shell/common.sh sources activate.sh.
 
 set -euo pipefail
 

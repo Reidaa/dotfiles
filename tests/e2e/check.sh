@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Started by tests/e2e/run.sh. Two modes:
 #   - Linux: runs as root inside a clean container. Sets up a fresh machine
-#     (git, curl, zsh, Homebrew's required packages, a non-root user `dev`
-#     with zsh as login shell), then installs Homebrew as dev.
+#     (git, curl, Homebrew's required packages, a non-root user `dev` with
+#     bash as login shell on Debian and zsh on the others), then installs Homebrew as dev.
 #   - macOS: runs on a GitHub macOS runner, not in a container. Uses the runner
 #     user with a new empty HOME and the PATH of a new Mac, so preinstalled
 #     tools do not count. Homebrew is preinstalled there.
@@ -13,10 +13,11 @@
 #
 # Checks (C2, C3, C5, C6 of the bootstrap contract):
 #   - both runs exit 0, with no terminal;
-#   - run 1 keeps ~/.zshrc and appends one line that sources zsh/rc.zsh
-#     (Fedora's /etc/skel ships a .zshrc, so the file may exist before);
-#   - run 2 leaves ~/.zshrc unchanged;
-#   - a new `zsh -i` finds every tool in TOOLS as a file on PATH.
+#   - run 1 keeps the rc file of the login shell (~/.bashrc or ~/.zshrc) and
+#     appends one line that sources bash/rc.bash or zsh/rc.zsh
+#     (/etc/skel may ship the rc file, so it may exist before);
+#   - run 2 leaves the rc file unchanged;
+#   - a new interactive login shell finds every tool in TOOLS as a file on PATH.
 # It reports every failed check, then exits 1 if there was any.
 # Keep it bash 3.2 compatible: that is the bash of macOS.
 
@@ -42,9 +43,16 @@ setup_linux() {
 	# shellcheck source=/dev/null
 	. /etc/os-release
 	os_name="$PRETTY_NAME"
+	local login_shell=zsh
 	echo "::group::base packages"
 	case "$ID" in
-	ubuntu | debian)
+	debian)
+		# No zsh here: this is the bash case.
+		login_shell=bash
+		apt-get update -qq
+		DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git curl ca-certificates sudo procps file >/dev/null
+		;;
+	ubuntu)
 		apt-get update -qq
 		DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git curl zsh ca-certificates sudo procps file >/dev/null
 		;;
@@ -57,7 +65,7 @@ setup_linux() {
 	esac
 	echo "::endgroup::"
 
-	useradd --create-home --shell "$(command -v zsh)" dev
+	useradd --create-home --shell "$(command -v "$login_shell")" dev
 	home=/home/dev
 	user=dev
 	# Homebrew's installer runs sudo to create /home/linuxbrew. With no
@@ -72,7 +80,7 @@ setup_linux() {
 	cp -r "${src}/dotfiles.git" "$repo"
 	chown -R dev: "$repo"
 
-	shell="$(command -v zsh)"
+	shell="$(command -v "$login_shell")"
 	lang=C.UTF-8
 	path=/usr/local/bin:/usr/bin:/bin
 }
@@ -156,40 +164,51 @@ run_install() {
 	[ "$status" -eq 0 ] || fail "install.sh run $1 exited ${status}"
 }
 
-zshrc="${home}/.zshrc"
-cat "$zshrc" >/tmp/zshrc.before 2>/dev/null || : >/tmp/zshrc.before
+# find_tool is the command that prints the path of a file on PATH. It ignores
+# aliases and functions: the mise shell function would hide a missing binary.
+case "$shell" in
+*/bash)
+	rc_file="${home}/.bashrc"
+	rc_source=bash/rc.bash
+	find_tool="type -P"
+	;;
+*)
+	rc_file="${home}/.zshrc"
+	rc_source=zsh/rc.zsh
+	find_tool="whence -p"
+	;;
+esac
+cat "$rc_file" >/tmp/rc.before 2>/dev/null || : >/tmp/rc.before
 
 run_install 1
 
-# C2: init.sh keeps what was there and appends only one `source .../zsh/rc.zsh` line.
+# C2: init.sh keeps what was there and appends only one `source .../<rc_source>` line.
 # $(( )) strips the spaces that BSD wc (macOS) puts before the number.
-before_size="$(($(wc -c </tmp/zshrc.before)))"
-added="$(tail -c +"$((before_size + 1))" "$zshrc" 2>/dev/null || true)"
+before_size="$(($(wc -c </tmp/rc.before)))"
+added="$(tail -c +"$((before_size + 1))" "$rc_file" 2>/dev/null || true)"
 # An empty prefix always matches. Skip head then: BSD head (macOS) rejects -c 0.
 if ! { [ "$before_size" -eq 0 ] ||
-	head -c "$before_size" "$zshrc" 2>/dev/null | cmp -s - /tmp/zshrc.before; } ||
-	[ "$(grep -c . <<<"$added")" != 1 ] || ! grep -q 'zsh/rc.zsh' <<<"$added"; then
-	fail "run 1 must append only one line that sources zsh/rc.zsh to .zshrc; diff:"
-	diff /tmp/zshrc.before "$zshrc" >&2 || true
+	head -c "$before_size" "$rc_file" 2>/dev/null | cmp -s - /tmp/rc.before; } ||
+	[ "$(grep -c . <<<"$added")" != 1 ] || ! grep -q "$rc_source" <<<"$added"; then
+	fail "run 1 must append only one line that sources ${rc_source} to ${rc_file}; diff:"
+	diff /tmp/rc.before "$rc_file" >&2 || true
 fi
 
-# C6: each tool is on PATH in a new interactive zsh. `whence -p` is
-# `command -v` limited to PATH: an alias such as codex='codex --yolo' or the
-# mise shell function would hide a missing binary.
+# C6: each tool is on PATH in a new interactive shell.
 for tool in "${TOOLS[@]}"; do
-	if path="$(as_dev zsh -i -c "whence -p ${tool}" 2>/dev/null)"; then
+	if path="$(as_dev "$shell" -i -c "${find_tool} ${tool}" 2>/dev/null)"; then
 		echo "found ${tool}: ${path}"
 	else
-		fail "zsh -i -c 'whence -p ${tool}' found no ${tool} on PATH"
+		fail "${shell} -i -c '${find_tool} ${tool}' found no ${tool} on PATH"
 	fi
 done
 
-# Idempotence: a second run succeeds and does not grow ~/.zshrc.
-cp "$zshrc" /tmp/zshrc.run1 2>/dev/null || : >/tmp/zshrc.run1
+# Idempotence: a second run succeeds and does not grow the rc file.
+cp "$rc_file" /tmp/rc.run1 2>/dev/null || : >/tmp/rc.run1
 run_install 2
-if ! cmp -s /tmp/zshrc.run1 "$zshrc"; then
-	fail "run 2 changed .zshrc:"
-	diff /tmp/zshrc.run1 "$zshrc" >&2 || true
+if ! cmp -s /tmp/rc.run1 "$rc_file"; then
+	fail "run 2 changed ${rc_file}:"
+	diff /tmp/rc.run1 "$rc_file" >&2 || true
 fi
 
 if [ "${#failures[@]}" -gt 0 ]; then

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 
-# Sourced from zsh/rc.zsh.
+# Sourced from shell/common.sh.
 
 ### bat - https://github.com/fdellwing/zsh-bat/blob/master/zsh-bat.plugin.zsh
 if command -v bat >/dev/null 2>&1; then

@@ -8,7 +8,7 @@ test:
 # Run the bootstrap end to end in clean containers (podman or docker).
 # Tests the committed HEAD. Keep the images in sync with the e2e job in bootstrap.yaml.
 # Linux only: the macOS e2e runs only in CI (tests/e2e/check.sh).
-e2e *images="ubuntu:26.04 fedora:45 archlinux:base":
+e2e *images="debian:13 ubuntu:26.04 fedora:45 archlinux:base":
     #!/usr/bin/env bash
     status=0
     for image in {{ images }}; do
@@ -16,13 +16,13 @@ e2e *images="ubuntu:26.04 fedora:45 archlinux:base":
     done
     exit $status
 
-# Tracked .sh files only: `shfmt .` would also rewrite .venv. Same list as the shfmt hook.
+# Tracked .sh and .bash files only: `shfmt .` would also rewrite .venv. Same list as the shfmt hook.
 fmt:
-    git ls-files -z '*.sh' | xargs -0 shfmt -w -s
+    git ls-files -z '*.sh' '*.bash' | xargs -0 shfmt -w -s
     ruff format .
 
 fmt-check:
-    git ls-files -z '*.sh' | xargs -0 shfmt -d -s
+    git ls-files -z '*.sh' '*.bash' | xargs -0 shfmt -d -s
     ruff format --check .
 
 lint:
@@ -30,7 +30,7 @@ lint:
     status=0
 
     # find, not a ** glob: ** needs bash's globstar, which macOS bash 3.2 lacks.
-    find . \( -path ./.git -o -path ./.venv \) -prune -o -name '*.sh' -type f -print0 |
+    find . \( -path ./.git -o -path ./.venv \) -prune -o \( -name '*.sh' -o -name '*.bash' \) -type f -print0 |
         xargs -0 shellcheck -x || status=1
     ruff check . || status=1
 

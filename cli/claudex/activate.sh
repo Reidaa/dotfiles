@@ -1,21 +1,27 @@
 # shellcheck shell=bash
-# This file is zsh; shellcheck checks it as bash, so skip its zsh-only expansions.
-# shellcheck disable=SC2296,SC2299
-# Sourced from zsh/rc.zsh; config lives next to this file (gitignored).
+# Sourced from shell/common.sh, so the syntax must be valid in bash and zsh.
+# The config lives next to this file (gitignored). Both shells use config.zsh.
 
-claudex_config="${0:A:h}/config.zsh"
+# dotfiles_dir is set by bash/rc.bash and zsh/rc.zsh.
+# shellcheck disable=SC2154
+claudex_config="${dotfiles_dir}/cli/claudex/config.zsh"
 
 if [[ -r $claudex_config ]]; then
 	# shellcheck disable=SC1090
 	source "$claudex_config"
 fi
 
+# Prints the name of each CLAUDEX_* setting that has no value, each after a space.
+claudex_missing() {
+	[[ -n ${CLAUDEX_API_KEY:-} ]] || printf ' CLAUDEX_API_KEY'
+	[[ -n ${CLAUDEX_BASE_URL:-} ]] || printf ' CLAUDEX_BASE_URL'
+	[[ -n ${CLAUDEX_MODEL:-} ]] || printf ' CLAUDEX_MODEL'
+}
+
 claudex() {
 	# Secrets and endpoints must come from the config; knobs below have defaults.
-	local missing=""
-	for v in CLAUDEX_API_KEY CLAUDEX_BASE_URL CLAUDEX_MODEL; do
-		[[ -n ${(P)v} ]] || missing+=" $v"
-	done
+	local missing
+	missing="$(claudex_missing)"
 
 	if [[ -n $missing ]]; then
 		echo "claudex: missing$missing" >&2
@@ -42,10 +48,8 @@ claudex() {
 # Same proxy, but for Codex. CLAUDEX_MODEL's "name(effort)" syntax is split
 # into Codex's separate model / reasoning-effort settings.
 codexx() {
-	local missing=""
-	for v in CLAUDEX_API_KEY CLAUDEX_BASE_URL CLAUDEX_MODEL; do
-		[[ -n ${(P)v} ]] || missing+=" $v"
-	done
+	local missing
+	missing="$(claudex_missing)"
 
 	if [[ -n $missing ]]; then
 		echo "codexx: missing$missing" >&2
@@ -58,8 +62,11 @@ codexx() {
 	fi
 
 	local model="${CLAUDEX_MODEL%%\(*}"
-	local effort="${${CLAUDEX_MODEL#*\(}%\)}"
-	[[ $effort == "$CLAUDEX_MODEL" ]] && effort="medium"
+	local effort="medium"
+	if [[ $CLAUDEX_MODEL == *\(*\) ]]; then
+		effort="${CLAUDEX_MODEL#*\(}"
+		effort="${effort%\)}"
+	fi
 
 	command codex --yolo \
 		-c model="$model" \
