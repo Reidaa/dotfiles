@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Links the starship prompt config. Homebrew installs starship itself and
-# zsh/rc.zsh activates it.
+# shell/common.sh activates it.
 
 set -euo pipefail
 

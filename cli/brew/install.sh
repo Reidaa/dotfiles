@@ -9,8 +9,8 @@ set -euo pipefail
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 # Prints the path of brew, or nothing. brew is often not on PATH yet (only a
-# new shell runs zsh/rc.zsh), so also look in Homebrew's default prefixes.
-# HOMEBREW_PREFIX, when set, picks the prefix (install.sh and zsh/rc.zsh do
+# new shell runs shell/common.sh), so also look in Homebrew's default prefixes.
+# HOMEBREW_PREFIX, when set, picks the prefix (install.sh and shell/common.sh do
 # the same).
 find_brew() {
 	local candidate

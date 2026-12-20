@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The rc.zsh test needs zsh; it skips when zsh is missing. macOS ships zsh.
+      # The zsh tests need zsh; they skip when zsh is missing. macOS ships zsh.
       - name: Install zsh
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
@@ -45,7 +45,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_*.py'
 
   # Runs `curl | bash` on clean machines: tests/e2e/run.sh pipes install.sh
-  # from this commit into bash as a non-root zsh user, with no terminal.
+  # from this commit into bash as a non-root user, with no terminal.
+  # The login shell is bash on Debian and zsh on the others.
   # Linux runs in containers. macOS has no container image, so it runs on a
   # macOS runner (Apple Silicon) with a new empty HOME; see tests/e2e/check.sh.
   # Keep the Linux images in sync with the `e2e` recipe in the justfile.
@@ -58,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["ubuntu:26.04", "fedora:45", "archlinux:base"]
+        image: ["debian:13", "ubuntu:26.04", "fedora:45", "archlinux:base"]
         include:
           - image: macos
             runner: macos-latest

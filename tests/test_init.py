@@ -36,13 +36,13 @@ class InitTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f'echo {rel} >>"{self.log}"\nexit {exit_code}\n')
 
-    def run_init(self) -> subprocess.CompletedProcess[str]:
+    def run_init(self, shell: str = "/bin/zsh") -> subprocess.CompletedProcess[str]:
         # Run from another directory: init.sh must not depend on the cwd (C1).
         return subprocess.run(
             ["bash", str(self.repo / "init.sh")],
             check=False,
             cwd=self.home,
-            env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"},
+            env={"HOME": str(self.home), "PATH": "/usr/bin:/bin", "SHELL": shell},
             capture_output=True,
             text=True,
         )
@@ -59,6 +59,19 @@ class InitTests(unittest.TestCase):
             (self.home / ".zshrc").read_text(),
             f'source "{self.repo}/zsh/rc.zsh"\n',
         )
+
+    def test_bash_login_shell_adds_one_source_line_to_bashrc_once(self) -> None:
+        (self.home / ".bashrc").write_text("export MINE=1")
+
+        self.run_init(shell="/bin/bash")
+        result = self.run_init(shell="/bin/bash")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (self.home / ".bashrc").read_text(),
+            f'export MINE=1\nsource "{self.repo}/bash/rc.bash"\n',
+        )
+        self.assertFalse((self.home / ".zshrc").exists())
 
     def test_keeps_existing_zshrc_content(self) -> None:
         (self.home / ".zshrc").write_text("export MINE=1")

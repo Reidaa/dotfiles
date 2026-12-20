@@ -4,7 +4,7 @@
 #
 # Clones the repo to $DOTFILES_DIR (default ~/.dotfiles), or fast-forwards an
 # existing clone, then runs init.sh from it. The clone must stay on disk:
-# .zshrc sources files from it.
+# .bashrc or .zshrc sources files from it.
 #
 # Needs git and Homebrew. It does not install Homebrew: if brew is missing, it
 # reports it and exits before it changes anything.
@@ -13,7 +13,7 @@
 
 # True if Homebrew is installed. brew is often not on PATH yet, so also look
 # in Homebrew's default prefixes. HOMEBREW_PREFIX, when set, picks the prefix
-# (cli/brew/install.sh and zsh/rc.zsh use the same lookup).
+# (cli/brew/install.sh and shell/common.sh use the same lookup).
 has_brew() {
 	if [ -n "${HOMEBREW_PREFIX:-}" ]; then
 		[ -x "${HOMEBREW_PREFIX}/bin/brew" ]

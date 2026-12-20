@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for the claude-proxy shell function. Run with: python3 tests/test_claude_proxy.py"""
+"""Tests for the claude-proxy shell function, in bash and zsh.
+
+Run with: python3 tests/test_claude_proxy.py
+"""
 
 from __future__ import annotations
 
@@ -9,8 +12,7 @@ import subprocess
 import tempfile
 import unittest
 
-RC_ZSH = pathlib.Path(__file__).resolve().parent.parent / "zsh" / "rc.zsh"
-ZSH = shutil.which("zsh")
+import shells
 
 
 def write_tool(path: pathlib.Path, body: str) -> None:
@@ -19,15 +21,18 @@ def write_tool(path: pathlib.Path, body: str) -> None:
     path.chmod(0o755)
 
 
-@unittest.skipUnless(ZSH, "zsh is not installed")
-class ClaudeProxyTests(unittest.TestCase):
+class ClaudeProxyTests:
+    """The tests. BashClaudeProxyTests and ZshClaudeProxyTests run them."""
+
+    shell: str
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
         self.home = self.root / "home"
         self.home.mkdir()
-        (self.home / ".zshrc").write_text(f'source "{RC_ZSH}"\n')
+        shells.write_rc(self.shell, self.home)
         self.bin_dir = self.root / "bin"
         self.bin_dir.mkdir()
         self.prefix = self.root / "homebrew"
@@ -55,27 +60,19 @@ class ClaudeProxyTests(unittest.TestCase):
             cfg_dir.mkdir(parents=True, exist_ok=True)
             (cfg_dir / "config.yaml").write_text(config_text)
 
-    def zsh(
-        self, command: str, extra_env: dict[str, str] | None = None
-    ) -> subprocess.CompletedProcess[str]:
-        env = {
-            "HOME": str(self.home),
-            "PATH": str(self.bin_dir),
-            "HOMEBREW_PREFIX": str(self.prefix),
-        }
-        if extra_env:
-            env.update(extra_env)
-        return subprocess.run(
-            [ZSH, "--no-globalrcs", "-i", "-c", command],
-            check=False,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
+    def run_shell(self, command: str) -> subprocess.CompletedProcess[str]:
+        return shells.run(
+            self.shell,
+            command,
+            env={
+                "HOME": str(self.home),
+                "PATH": str(self.bin_dir),
+                "HOMEBREW_PREFIX": str(self.prefix),
+            },
         )
 
     def test_missing_claude_exits_127(self) -> None:
-        result = self.zsh("claude-proxy")
+        result = self.run_shell("claude-proxy")
 
         self.assertEqual(result.returncode, 127)
         self.assertIn("Claude Code is not installed", result.stderr)
@@ -83,7 +80,7 @@ class ClaudeProxyTests(unittest.TestCase):
     def test_missing_proxy_config_exits_1(self) -> None:
         self.install_fake_claude()
 
-        result = self.zsh("claude-proxy")
+        result = self.run_shell("claude-proxy")
 
         self.assertEqual(result.returncode, 1)
         self.assertIn("cli-api-proxy", result.stderr)
@@ -110,7 +107,7 @@ class ClaudeProxyTests(unittest.TestCase):
             config_dir=custom_cfg,
         )
 
-        result = self.zsh("claude-proxy --print hi")
+        result = self.run_shell("claude-proxy --print hi")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
@@ -130,7 +127,7 @@ class ClaudeProxyTests(unittest.TestCase):
             config_text="access:\n  api-keys: []\n",
         )
 
-        result = self.zsh("claude-proxy")
+        result = self.run_shell("claude-proxy")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("URL=http://127.0.0.1:9000", result.stdout)
@@ -150,7 +147,7 @@ class ClaudeProxyTests(unittest.TestCase):
             ),
         )
 
-        result = self.zsh("claude-proxy")
+        result = self.run_shell("claude-proxy")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("TOKEN=cli-api-proxy", result.stdout)
@@ -161,7 +158,7 @@ class ClaudeProxyTests(unittest.TestCase):
             config_text='access:\n  api-keys: ["sk-inline", "sk-second"]\n',
         )
 
-        inline_res = self.zsh("claude-proxy")
+        inline_res = self.run_shell("claude-proxy")
         self.assertEqual(inline_res.returncode, 0, inline_res.stderr)
         self.assertIn("URL=http://127.0.0.1:8317", inline_res.stdout)
         self.assertIn("TOKEN=sk-inline", inline_res.stdout)
@@ -170,9 +167,18 @@ class ClaudeProxyTests(unittest.TestCase):
             config_text="api-keys:\n  - 'sk-legacy'\n",
         )
 
-        legacy_res = self.zsh("claude-proxy")
+        legacy_res = self.run_shell("claude-proxy")
         self.assertEqual(legacy_res.returncode, 0, legacy_res.stderr)
         self.assertIn("TOKEN=sk-legacy", legacy_res.stdout)
+
+
+class BashClaudeProxyTests(ClaudeProxyTests, unittest.TestCase):
+    shell = "bash"
+
+
+@unittest.skipUnless(shutil.which("zsh"), "zsh is not installed")
+class ZshClaudeProxyTests(ClaudeProxyTests, unittest.TestCase):
+    shell = "zsh"
 
 
 if __name__ == "__main__":
