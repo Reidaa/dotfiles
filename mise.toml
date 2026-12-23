@@ -1,5 +1,5 @@
 [tools]
-just = "1.59.0"
+just = "1.60.0"
 ruff = "0.17.6"
 shellcheck = "0.12.0" # same version as the pre-commit hook
 shfmt = "3.14.1"
